@@ -5,9 +5,17 @@ import time
 import json
 import os
 from datetime import datetime
+from pathlib import Path
 import cv2
 import logging
-from vigilai import VigilAI
+try:
+    from backend.vigilai import VigilAI
+except ImportError:
+    from vigilai import VigilAI
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+RUNS_DIR = PROJECT_ROOT / "runs" / "train"
+SCREENSHOTS_DIR = PROJECT_ROOT / "screenshots"
 
 app = Flask(__name__)
 CORS(app)
@@ -84,7 +92,10 @@ def start_training():
                 if not vigilai_instance.check_datasets_available():
                     add_log("Warning: Some datasets missing, but continuing with available data", "WARNING")
                 
-                from train_combined_model import CombinedDatasetTrainer
+                try:
+                    from backend.train_combined_model import CombinedDatasetTrainer
+                except ImportError:
+                    from train_combined_model import CombinedDatasetTrainer
                 
                 trainer = CombinedDatasetTrainer()
                 add_log("Setting up combined dataset...")
@@ -162,13 +173,14 @@ def start_detection():
             
             vigilai_instance = VigilAI(model_size=model_size)
             if model_path:
-                vigilai_instance.model_path = model_path
+                resolved_model_path = Path(model_path)
+                if not resolved_model_path.exists():
+                    resolved_model_path = PROJECT_ROOT / model_path
+                vigilai_instance.model_path = str(resolved_model_path)
             
             if not model_path:
-                from pathlib import Path
-                runs_dir = Path('runs/train')
-                if runs_dir.exists():
-                    latest_run = max(runs_dir.glob('vigilai_yolov11*'), 
+                if RUNS_DIR.exists():
+                    latest_run = max(RUNS_DIR.glob('vigilai_yolov11*'), 
                                    key=lambda x: x.stat().st_mtime, default=None)
                     if latest_run and (latest_run / 'weights' / 'best.pt').exists():
                         vigilai_instance.model_path = str(latest_run / 'weights' / 'best.pt')
@@ -309,14 +321,11 @@ def save_screenshot():
         return jsonify({"error": "No frame available"}), 400
     
     try:
-        import os
-        screenshots_dir = "screenshots"
-        if not os.path.exists(screenshots_dir):
-            os.makedirs(screenshots_dir)
+        SCREENSHOTS_DIR.mkdir(parents=True, exist_ok=True)
         
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         filename = f"vigilai_screenshot_{timestamp}.jpg"
-        filepath = os.path.join(screenshots_dir, filename)
+        filepath = SCREENSHOTS_DIR / filename
         
         with open(filepath, 'wb') as f:
             f.write(latest_frame)
@@ -326,7 +335,7 @@ def save_screenshot():
         return jsonify({
             "message": "Screenshot saved successfully",
             "filename": filename,
-            "filepath": filepath,
+            "filepath": filepath.relative_to(PROJECT_ROOT).as_posix(),
             "timestamp": timestamp
         })
         
@@ -382,19 +391,17 @@ def start_evaluation():
 def get_available_models():
     """Get list of available trained models"""
     try:
-        from pathlib import Path
         models = []
-        runs_dir = Path('runs/train')
         
-        if runs_dir.exists():
-            for run_dir in runs_dir.glob('vigilai_yolov11*'):
+        if RUNS_DIR.exists():
+            for run_dir in RUNS_DIR.glob('vigilai_yolov11*'):
                 weights_dir = run_dir / 'weights'
                 if weights_dir.exists():
                     best_model = weights_dir / 'best.pt'
                     if best_model.exists():
                         models.append({
                             "name": f"{run_dir.name} (best)",
-                            "path": str(best_model),
+                            "path": best_model.relative_to(PROJECT_ROOT).as_posix(),
                             "modified": best_model.stat().st_mtime
                         })
         
@@ -407,12 +414,11 @@ def get_available_models():
 def get_dataset_status():
     """Get status of available datasets"""
     try:
-        from pathlib import Path
         datasets = {
-            "HackByte_Dataset": Path("HackByte_Dataset").exists(),
-            "FireSmokeNEWdataset.v1i.yolov9": Path("FireSmokeNEWdataset.v1i.yolov9").exists(),
-            "violence-detection-dataset": Path("violence-detection-dataset").exists(),
-            "Hackathon_Dataset.zip": Path("Hackathon_Dataset.zip").exists()
+            "HackByte_Dataset": (PROJECT_ROOT / "HackByte_Dataset").exists(),
+            "FireSmokeNEWdataset.v1i.yolov9": (PROJECT_ROOT / "FireSmokeNEWdataset.v1i.yolov9").exists(),
+            "violence-detection-dataset": (PROJECT_ROOT / "violence-detection-dataset").exists(),
+            "Hackathon_Dataset.zip": (PROJECT_ROOT / "Hackathon_Dataset.zip").exists()
         }
         
         available_count = sum(datasets.values())
@@ -431,15 +437,15 @@ def get_dataset_status():
 def get_model_info(model_path):
     """Get detailed information about a specific model"""
     try:
-        from pathlib import Path
-        import os
-        
         model_path = model_path.replace('_', '/')
+        resolved_path = Path(model_path)
+        if not resolved_path.exists():
+            resolved_path = PROJECT_ROOT / model_path
         
-        if not os.path.exists(model_path):
+        if not resolved_path.exists():
             return jsonify({"error": "Model not found"}), 404
         
-        model_size = os.path.getsize(model_path)
+        model_size = resolved_path.stat().st_size
         model_size_mb = model_size / (1024 * 1024)
         
         if 'combined' in model_path:
@@ -449,7 +455,7 @@ def get_model_info(model_path):
             model_type = "Standard (HackByte)"
             classes = ['FireExtinguisher', 'ToolBox', 'OxygenTank']
         
-        modified_time = os.path.getmtime(model_path)
+        modified_time = resolved_path.stat().st_mtime
         
         if 'yolov11n' in model_path or 'nano' in model_path:
             parameters = "2.6M"
@@ -488,13 +494,12 @@ def get_model_info(model_path):
 def get_evaluation_results(model_path):
     """Get evaluation results for a specific model"""
     try:
-        from pathlib import Path
-        import json
-        import pandas as pd
-        
         model_path = model_path.replace('_', '/')
+        resolved_path = Path(model_path)
+        if not resolved_path.exists():
+            resolved_path = PROJECT_ROOT / model_path
         
-        model_dir = Path(model_path).parent.parent
+        model_dir = resolved_path.parent.parent
         results_file = model_dir / 'results.json'
         
         if results_file.exists():
@@ -514,12 +519,14 @@ def get_evaluation_results(model_path):
 def get_training_results(model_path):
     """Get training results from results.csv for a specific model"""
     try:
-        from pathlib import Path
         import pandas as pd
         
         model_path = model_path.replace('_', '/')
+        resolved_path = Path(model_path)
+        if not resolved_path.exists():
+            resolved_path = PROJECT_ROOT / model_path
         
-        model_dir = Path(model_path).parent.parent
+        model_dir = resolved_path.parent.parent
         results_csv = model_dir / 'results.csv'
         
         if not results_csv.exists():

@@ -1,6 +1,10 @@
 import subprocess
 import sys
-import os
+from pathlib import Path
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
 
 def check_requirements():
     """Check if required packages are installed"""
@@ -34,18 +38,18 @@ def main():
     
     try:
         # Run the combined training
-        from train_combined_model import main as train_main
+        from backend.train_combined_model import main as train_main
         train_main()
         
     except KeyboardInterrupt:
         print("\n❌ Training interrupted by user")
     except Exception as e:
         print(f"\n❌ Error during training: {str(e)}")
-        print("\nTrying alternative method with vigilai.py...")
+        print("\nTrying alternative method with backend/vigilai.py...")
         
-        # Alternative: use vigilai.py
+        # Alternative: use backend/vigilai.py
         cmd = [
-            sys.executable, 'vigilai.py',
+            sys.executable, str(PROJECT_ROOT / 'backend' / 'vigilai.py'),
             '--mode', 'train-combined',
             '--epochs', '50',
             '--batch', '4',

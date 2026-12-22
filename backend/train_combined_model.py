@@ -8,9 +8,11 @@ from pathlib import Path
 import random
 from collections import defaultdict
 
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+
 class CombinedDatasetTrainer:
     def __init__(self):
-        self.base_dir = Path(os.getcwd())
+        self.base_dir = PROJECT_ROOT
         self.combined_dataset_dir = self.base_dir / "combined_dataset"
         
         # Combined classes from all datasets
@@ -242,7 +244,8 @@ class CombinedDatasetTrainer:
         print("Starting combined model training...")
         
         # Load YOLOv11 medium model
-        model = YOLO('yolo11m.pt')
+        model_path_candidate = PROJECT_ROOT / 'models' / 'yolo11m.pt'
+        model = YOLO(str(model_path_candidate if model_path_candidate.exists() else 'yolo11m.pt'))
         
         # Path to combined dataset config
         data_yaml = str(self.combined_dataset_dir / 'data.yaml')
@@ -258,7 +261,7 @@ class CombinedDatasetTrainer:
                 imgsz=img_size,
                 batch=batch_size,
                 device=device,
-                project='runs/train',
+                project=str(PROJECT_ROOT / 'runs' / 'train'),
                 name='vigilai_combined_yolov11m',
                 save_period=10,
                 patience=30,
@@ -338,7 +341,7 @@ def test_model(model_path, class_names):
         model = YOLO(model_path)
         
         # Find a test image
-        test_images_dir = Path("combined_dataset/test/images")
+        test_images_dir = PROJECT_ROOT / "combined_dataset" / "test" / "images"
         if test_images_dir.exists():
             test_images = list(test_images_dir.glob("*.jpg"))
             if test_images:

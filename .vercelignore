@@ -4,6 +4,13 @@ violence-detection-dataset/
 HackByte_Dataset/
 HackByte_Dataset.zip
 Hackathon_Dataset.zip
-
-
+Anomalous Action Detection Dataset( Ano-AAD).zip
+Anomalous Action Detection Dataset( Ano-AAD)/
+frontend/
+screenshots/
+.idea/
+.vscode/
+.DS_Store
+venv/
 __pycache__/
+*.py[cod]

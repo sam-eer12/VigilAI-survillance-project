@@ -8,6 +8,11 @@ import torch
 from pathlib import Path
 import time
 
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+MODELS_DIR = PROJECT_ROOT / "models"
+RUNS_DIR = PROJECT_ROOT / "runs" / "train"
+SCREENSHOTS_DIR = PROJECT_ROOT / "screenshots"
+
 class VigilAI:
     def __init__(self, model_path=None, model_size='m', use_combined_model=False):
         self.model = None
@@ -48,19 +53,21 @@ class VigilAI:
         import os
         
         # Check if dataset already exists
-        if os.path.exists('HackByte_Dataset'):
+        dataset_dir = PROJECT_ROOT / 'HackByte_Dataset'
+        dataset_zip = PROJECT_ROOT / 'Hackathon_Dataset.zip'
+        if dataset_dir.exists():
             print("Dataset already extracted. Skipping extraction.")
             return True
         
         # Check if zip file exists
-        if not os.path.exists('Hackathon_Dataset.zip'):
+        if not dataset_zip.exists():
             print("Error: Hackathon_Dataset.zip not found!")
             return False
         
         try:
             print("Extracting HackByte dataset...")
-            with zipfile.ZipFile('Hackathon_Dataset.zip', 'r') as zip_ref:
-                zip_ref.extractall('.')
+            with zipfile.ZipFile(dataset_zip, 'r') as zip_ref:
+                zip_ref.extractall(PROJECT_ROOT)
             print("Dataset extraction completed!")
             return True
         except Exception as e:
@@ -77,7 +84,7 @@ class VigilAI:
         
         missing_datasets = []
         for dataset in required_datasets:
-            if not os.path.exists(dataset):
+            if not (PROJECT_ROOT / dataset).exists():
                 missing_datasets.append(dataset)
         
         if missing_datasets:
@@ -92,7 +99,10 @@ class VigilAI:
         """
         Train YOLOv11 model on combined dataset from all three datasets
         """
-        from train_combined_model import CombinedDatasetTrainer
+        try:
+            from backend.train_combined_model import CombinedDatasetTrainer
+        except ImportError:
+            from train_combined_model import CombinedDatasetTrainer
         
         try:
             print("Initializing combined dataset trainer...")
@@ -138,11 +148,13 @@ class VigilAI:
         try:
             # Load YOLOv11 model based on size parameter
             model_file = f'yolo11{self.model_size}.pt'
-            print(f"Loading YOLOv11 model: {model_file}")
-            model = YOLO(model_file)  # Using specified model size for better accuracy
+            local_model = MODELS_DIR / model_file
+            model_source = str(local_model) if local_model.exists() else model_file
+            print(f"Loading YOLOv11 model: {model_source}")
+            model = YOLO(model_source)  # Using specified model size for better accuracy
             
             # Update the yaml file path to be absolute
-            data_yaml = os.path.join(os.getcwd(), 'HackByte_Dataset', 'yolo_params.yaml')
+            data_yaml = str(PROJECT_ROOT / 'HackByte_Dataset' / 'yolo_params.yaml')
             
             # Ensure the yaml file has correct paths
             self._update_yaml_paths(data_yaml)
@@ -157,7 +169,7 @@ class VigilAI:
                 imgsz=img_size,
                 batch=batch_size,
                 device=device,
-                project='runs/train',
+                project=str(RUNS_DIR),
                 name='vigilai_yolov11',
                 save_period=10,  # Save checkpoint every 10 epochs
                 patience=20,     # Early stopping patience
@@ -429,9 +441,10 @@ class VigilAI:
                 break
             elif key == ord('s') or key == ord('S'):
                 # Save screenshot
+                SCREENSHOTS_DIR.mkdir(parents=True, exist_ok=True)
                 timestamp = time.strftime("%Y%m%d_%H%M%S")
-                screenshot_path = f"detection_screenshot_{timestamp}.jpg"
-                cv2.imwrite(screenshot_path, annotated_frame)
+                screenshot_path = SCREENSHOTS_DIR / f"detection_screenshot_{timestamp}.jpg"
+                cv2.imwrite(str(screenshot_path), annotated_frame)
                 print(f"Screenshot saved: {screenshot_path}")
         
         # Cleanup
@@ -452,7 +465,7 @@ class VigilAI:
             return None
         
         try:
-            data_yaml = os.path.join(os.getcwd(), 'HackByte_Dataset', 'yolo_params.yaml')
+            data_yaml = str(PROJECT_ROOT / 'HackByte_Dataset' / 'yolo_params.yaml')
             results = self.model.val(data=data_yaml, verbose=True)
             print("Model evaluation completed!")
             return results
@@ -473,12 +486,12 @@ class VigilAI:
         
         try:
             # Use combined dataset for evaluation
-            data_yaml = os.path.join(os.getcwd(), 'combined_dataset', 'data.yaml')
-            if not os.path.exists(data_yaml):
+            data_yaml = PROJECT_ROOT / 'combined_dataset' / 'data.yaml'
+            if not data_yaml.exists():
                 print("Combined dataset not found. Please run combined training first.")
                 return None
             
-            results = self.model.val(data=data_yaml, verbose=True)
+            results = self.model.val(data=str(data_yaml), verbose=True)
             print("Combined model evaluation completed!")
             return results
         except Exception as e:
@@ -533,22 +546,11 @@ def main():
             print(f"Model saved at: {model_path}")
             print(f"Classes: {vigilai.class_names}")
         
-    elif args.mode == 'train':
-        print("Starting YOLOv11 training...")
-        results = vigilai.train_yolov11(
-            epochs=args.epochs,
-            img_size=args.img_size,
-            batch_size=args.batch
-        )
-        if results:
-            print("Training completed successfully!")
-            
     elif args.mode == 'detect':
         if not args.model:
             # Try to find the latest trained model
-            runs_dir = Path('runs/train')
-            if runs_dir.exists():
-                latest_run = max(runs_dir.glob('vigilai_yolov11*'), 
+            if RUNS_DIR.exists():
+                latest_run = max(RUNS_DIR.glob('vigilai_yolov11*'), 
                                key=lambda x: x.stat().st_mtime, default=None)
                 if latest_run and (latest_run / 'weights' / 'best.pt').exists():
                     args.model = str(latest_run / 'weights' / 'best.pt')
@@ -562,7 +564,7 @@ def main():
             )
         else:
             print("No model found! Please train a model first or specify a valid model path.")
-            print("Run: python vigilai.py --mode train")
+            print("Run: python backend/vigilai.py --mode train")
             
     elif args.mode == 'evaluate':
         if args.model:

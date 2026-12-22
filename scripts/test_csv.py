@@ -2,7 +2,8 @@ import pandas as pd
 from pathlib import Path
 
 # Test reading the CSV file
-csv_path = Path('runs/train/vigilai_yolov11/results.csv')
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+csv_path = PROJECT_ROOT / 'runs' / 'train' / 'vigilai_yolov11' / 'results.csv'
 if csv_path.exists():
     df = pd.read_csv(csv_path)
     print('CSV found and loaded successfully!')
